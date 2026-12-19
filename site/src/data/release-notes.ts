@@ -10,6 +10,54 @@ export type ReleaseNotes = {
 
 export const releaseNotes: ReleaseNotes[] = [
   {
+    version: '2.16.3',
+    headline: 'Shared Letterboxd accounts get one diary entry per reviewed viewing',
+    summary:
+      'When Letterboxd lists no diary entry for a viewing you review, Jellyscribe posts the review as a new entry on that date. Two Jellyfin users sharing one Letterboxd account who reviewed the same viewing at the same moment each got a new entry, so the diary showed the viewing twice. Those reviews are now handled one at a time, and for two minutes Jellyscribe remembers the entry it has just posted, so the second review is refused with the usual message asking you to edit the review on Letterboxd.',
+    highlights: {
+      fixes: [
+        'Two Jellyfin users on one Letterboxd account reviewing the same viewing at once no longer create two diary entries for it.',
+      ],
+    },
+  },
+  {
+    version: '2.16.2',
+    headline: 'Shared Letterboxd accounts keep the first review',
+    summary:
+      'When two Jellyfin users share one Letterboxd account and both review the same viewing at the same moment, the second review could replace the first. Reviews of a film for one Letterboxd account are now added one at a time, so the second no longer replaces the first: it goes on another diary entry for that day if there is one, and is otherwise refused with the usual message asking you to edit the review on Letterboxd.',
+    highlights: {
+      fixes: [
+        'Two Jellyfin users on one Letterboxd account reviewing the same viewing at once no longer overwrite each other.',
+      ],
+    },
+  },
+  {
+    version: '2.16.1',
+    headline: 'A second review no longer replaces the first',
+    summary:
+      'A review of a film that is already in your diary goes on that diary entry, and an entry that has a review is left alone. Letterboxd can take a few seconds to show a new review, and a second review of the same viewing sent in that time was written over the first. Jellyscribe now remembers the entries it has just reviewed, so the second one is refused with the usual message asking you to edit the review on Letterboxd.',
+    highlights: {
+      fixes: [
+        'Sending a second review of the same viewing straight after the first no longer overwrites it.',
+      ],
+    },
+  },
+  {
+    version: '2.16.0',
+    headline: 'Get told when syncing stops',
+    summary:
+      'When a login stops working, syncing for that account stops too, and until now the only signs were a line in Jellyfin\'s activity log and a badge on the dashboard. Admins can now enter an ntfy topic address under Integrations and get a push notification when a Letterboxd login is paused, when Serializd rejects a login, or when Jellyscribe gives up on a film after repeated failures. It is off until you save an address, each problem notifies once rather than on every sync, and a message never contains a password, token or Serializd email address.',
+    highlights: {
+      new: [
+        'Optional push notifications through ntfy for a paused Letterboxd login, a rejected Serializd login, and films the sync has given up on.',
+        'A "Send test" button on the Integrations tab to check the address and access token before saving.',
+      ],
+      improvements: [
+        'The notification access token is stored encrypted, is never sent back to the browser, and is removed when the address changes.',
+      ],
+    },
+  },
+  {
     version: '2.15.2',
     headline: 'Episodes are no longer logged twice as rewatches',
     summary:

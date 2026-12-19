@@ -388,13 +388,14 @@ public class LetterboxdApiClient : ILetterboxdService
 
         var film = await LookupFilmByTmdbIdAsync(tmdbId.Value).ConfigureAwait(false);
         var filmId = film.FilmId;
+        var diaryDate = date ?? DateTime.Now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
         var bodyObj = new Dictionary<string, object>
         {
             ["filmId"] = filmId,
             ["diaryDetails"] = new Dictionary<string, object>
             {
-                ["diaryDate"] = date ?? DateTime.Now.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                ["diaryDate"] = diaryDate,
                 ["rewatch"] = isRewatch
             },
             ["like"] = false,
@@ -423,6 +424,58 @@ public class LetterboxdApiClient : ILetterboxdService
             var errorBody = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
             throw new Exception($"Failed to post review: {response.StatusCode} {errorBody}");
         }
+
+        if (!string.IsNullOrWhiteSpace(reviewText))
+        {
+            var posted = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+            RememberPostedReview(filmId, diaryDate, PostedEntryId(posted));
+        }
+    }
+
+    /// <summary>
+    /// Takes the lock <see cref="AddReviewToDiaryEntryAsync"/> runs under and keeps it until the
+    /// handle is disposed, so the caller's new entry after <see cref="ReviewAttachResult.NoEntry"/>
+    /// is posted under it too. Without it two Jellyfin users of this account who both find no
+    /// entry each post one.
+    /// </summary>
+    public async Task<IDisposable?> HoldReviewLockAsync(int tmdbId)
+    {
+        EnsureAuthenticated();
+
+        var film = await LookupFilmByTmdbIdAsync(tmdbId).ConfigureAwait(false);
+        var key = ReviewLockKey(_memberId, film.FilmId);
+        if (_heldReviewLocks.Contains(key))
+            return null;
+
+        var held = await FilmSyncLock.AcquireAsync(key).ConfigureAwait(false);
+        _heldReviewLocks.Add(key);
+        return new HeldReviewLock(this, key, held);
+    }
+
+    // The review locks this client holds for its caller. A client serves one request at a time.
+    private readonly HashSet<string> _heldReviewLocks = new(StringComparer.Ordinal);
+
+    private sealed class HeldReviewLock : IDisposable
+    {
+        private readonly LetterboxdApiClient _client;
+        private readonly string _key;
+        private readonly IDisposable _held;
+        private int _disposed;
+
+        public HeldReviewLock(LetterboxdApiClient client, string key, IDisposable held)
+        {
+            _client = client;
+            _key = key;
+            _held = held;
+        }
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) != 0)
+                return;
+            _client._heldReviewLocks.Remove(_key);
+            _held.Dispose();
+        }
     }
 
     /// <summary>
@@ -437,9 +490,24 @@ public class LetterboxdApiClient : ILetterboxdService
         EnsureAuthenticated();
 
         var film = await LookupFilmByTmdbIdAsync(tmdbId).ConfigureAwait(false);
+
+        // One review at a time per member and film, from the read of the entries to the
+        // remembering below. The caller's own lock is per Jellyfin user, and two users may share
+        // this Letterboxd account: without this, both read "no review" and both send theirs.
+        // A caller that holds it already (HoldReviewLockAsync) keeps it past this method.
+        var lockKey = ReviewLockKey(_memberId, film.FilmId);
+        using var reviewLock = _heldReviewLocks.Contains(lockKey)
+            ? null
+            : await FilmSyncLock.AcquireAsync(lockKey).ConfigureAwait(false);
+
         var onDate = await EntriesOnAsync(film.FilmId, diaryDate).ConfigureAwait(false);
         if (onDate.Count == 0)
         {
+            // An entry this server posted with a review moments ago may not be listed yet. "No
+            // entry" would make the caller post it a second time.
+            if (WasJustPosted(film.FilmId, diaryDate))
+                return ReviewAttachResult.AlreadyReviewed;
+
             // Diary reads lag writes: an entry the sync logged moments ago may not be listed yet,
             // and "no entry" makes the caller log a second one. Look once more before saying so.
             await Task.Delay(EntryReadRetryDelay).ConfigureAwait(false);
@@ -448,7 +516,9 @@ public class LetterboxdApiClient : ILetterboxdService
                 return ReviewAttachResult.NoEntry;
         }
 
-        var target = onDate.FirstOrDefault(e => !e.HasReview);
+        // The list lags writes the other way too: an entry reviewed moments ago can be listed
+        // without its review, so an entry this server just reviewed counts as reviewed as well.
+        var target = onDate.FirstOrDefault(e => !e.HasReview && !WasJustReviewed(e.Id));
         if (target == null)
             return ReviewAttachResult.AlreadyReviewed;
 
@@ -479,7 +549,77 @@ public class LetterboxdApiClient : ILetterboxdService
         if (error != null)
             throw new Exception($"Letterboxd refused the review update: {LetterboxdHttpClient.Truncate(LetterboxdDiary.WithoutReview(error, reviewText), 300)}");
 
+        RememberReviewed(target.Id);
         return ReviewAttachResult.Attached;
+    }
+
+    /// <summary>The <see cref="FilmSyncLock"/> key for reviews of one film by one Letterboxd member.</summary>
+    internal static string ReviewLockKey(string memberId, string filmLid) => $"review\n{memberId}\n{filmLid}";
+
+    /// <summary>How long an entry this server put a review on counts as reviewed, whatever the list says.</summary>
+    internal static readonly TimeSpan ReviewedMemory = TimeSpan.FromMinutes(2);
+
+    // "memberId|entryId" -> when the entry stops being remembered. Shared across instances,
+    // because each review request signs in with a client of its own.
+    private static readonly ConcurrentDictionary<string, DateTime> JustReviewed = new();
+
+    /// <summary>The clock this client reads the reviewed-entry memory with. Tests move it.</summary>
+    internal Func<DateTime> ReviewedClock { get; set; } = () => DateTime.UtcNow;
+
+    /// <summary>Test hook: forget the entries of one member, so parallel test classes keep theirs.</summary>
+    internal static void ResetReviewedMemoryForTesting(string memberId)
+    {
+        foreach (var key in JustReviewed.Keys.Where(k => k.StartsWith(memberId + "|", StringComparison.Ordinal)))
+            JustReviewed.TryRemove(key, out _);
+    }
+
+    private string ReviewedKey(string entryId) => _memberId + "|" + entryId;
+
+    private bool WasJustReviewed(string entryId)
+        => JustReviewed.TryGetValue(ReviewedKey(entryId), out var until) && ReviewedClock() < until;
+
+    private void RememberReviewed(string entryId)
+    {
+        var now = ReviewedClock();
+        // Removed by key and value, so an entry another request has just remembered again stays.
+        foreach (var expired in JustReviewed.Where(e => e.Value <= now))
+            JustReviewed.TryRemove(expired);
+        JustReviewed[ReviewedKey(entryId)] = now + ReviewedMemory;
+    }
+
+    private string PostedKey(string filmLid, string diaryDate) => _memberId + "|posted|" + filmLid + "|" + diaryDate;
+
+    private bool WasJustPosted(string filmLid, DateTime diaryDate)
+        => JustReviewed.TryGetValue(PostedKey(filmLid, diaryDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)), out var until)
+            && ReviewedClock() < until;
+
+    /// <summary>
+    /// Remembers an entry just posted with a review: by film and date for while the list does not
+    /// show it, and by id (when the reply had one) for while the list shows it without its review.
+    /// </summary>
+    private void RememberPostedReview(string filmLid, string diaryDate, string? entryId)
+    {
+        if (entryId != null)
+            RememberReviewed(entryId);
+        JustReviewed[PostedKey(filmLid, diaryDate)] = ReviewedClock() + ReviewedMemory;
+    }
+
+    /// <summary>The id of the LogEntry a <c>POST /log-entries</c> reply carries, or null.</summary>
+    private static string? PostedEntryId(string json)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            return doc.RootElement.ValueKind == JsonValueKind.Object
+                && doc.RootElement.TryGetProperty("id", out var id) && id.ValueKind == JsonValueKind.String
+                && !string.IsNullOrEmpty(id.GetString())
+                ? id.GetString()
+                : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 
     /// <summary>The wait before reading a film's diary entries a second time. Tests shorten it.</summary>
