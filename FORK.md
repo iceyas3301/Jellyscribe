@@ -101,9 +101,9 @@ you do not end up with two plugins.
 The fork's `AssemblyVersion` is deliberately ahead of upstream (`2.17.0.0` vs upstream's `2.16.3.0`) so
 Jellyfin's plugin manager never sees the stock build as an upgrade and silently replaces the fork.
 **Bump it in both `Directory.Build.props` and `LetterboxdSync/LetterboxdSync.csproj` whenever a change
-ships**, so any installed build can be identified by its version alone instead of by DLL hash. Retarget
-the line when upstream's own version catches up — that needs a human decision, and the sync gate stops
-rather than auto-bumping. (`Directory.Build.props` also carries upstream's `<Version>` field, which is
+ships**, so any installed build can be identified by its version alone instead of by DLL hash. When
+upstream's own version catches up, the fork line moves to the next minor above it (upstream `2.16.3.0`
+gave fork `2.17.0.0`); the sync script applies that rule itself. (`Directory.Build.props` also carries upstream's `<Version>` field, which is
 theirs; only `AssemblyVersion`/`FileVersion` identify the plugin.)
 
 ```bash
@@ -128,7 +128,7 @@ Gates, in order:
 
 1. working tree clean
 2. upstream has new commits (otherwise a cheap no-op)
-3. the merge is conflict-free
+3. the merge is conflict-free, or conflicts only where the policy below decides the outcome
 4. the fork's `AssemblyVersion` is still ahead of upstream's
 5. the fork's feature files still exist (a merge can "succeed" while dropping them)
 6. `dotnet build -c Release` succeeds
@@ -138,8 +138,16 @@ Only then does it push to `origin/main`. Any failure rolls the merge back with
 `git reset --hard <pre-merge sha>`, leaving the fork on the last known-good commit, and reports
 what failed. Logs land in `~/logs/jellyscribe-fork-sync/`.
 
-A conflict (gate 3) or a version collision (gate 4) needs a human — by design, since both mean
-upstream changed something structural.
+Every upstream release conflicts with the fork in the same places, so the script settles those itself:
+
+- version lines in `Directory.Build.props` and `LetterboxdSync/LetterboxdSync.csproj`: upstream's
+  `<Version>`, and the fork's `AssemblyVersion`/`FileVersion` kept ahead (unchanged if already ahead,
+  otherwise the next minor above upstream's). The version quoted in this file is updated to match.
+- `manifest.json`: upstream's copy.
+
+It only does this when the conflicts are confined to those files and the version hunks contain nothing
+but version lines. A conflict anywhere else still needs a human, and gates 4 to 7 run on the result
+either way. The script does not update `jf12` or the installed plugin.
 
 ## Verifying the fork by hand
 
