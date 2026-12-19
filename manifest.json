@@ -8,12 +8,36 @@
     "category": "General",
     "versions": [
       {
+        "version": "2.16.3.0",
+        "changelog": "When Letterboxd lists no diary entry for a viewing you review, Jellyscribe posts the review as a new entry on that date. Two Jellyfin users sharing one Letterboxd account who reviewed the same viewing at the same moment each got a new entry, so the diary showed the viewing twice. Those reviews are now handled one at a time, and for two minutes Jellyscribe remembers the entry it has just posted, so the second review is refused with the usual message asking you to edit the review on Letterboxd.",
+        "targetAbi": "10.11.9.0",
+        "sourceUrl": "https://lbsync-telemetry.lachlanbyoung.workers.dev/dl/v2.16.3/jellyfin-plugin-letterboxd-v2.16.3.zip",
+        "checksum": "ca9eceeebffba8e1186c4530512d0578",
+        "timestamp": "2026-12-17T02:25:06Z"
+      },
+      {
+        "version": "2.16.2.0",
+        "changelog": "When two Jellyfin users share one Letterboxd account and both review the same viewing at the same moment, the second review could replace the first. Reviews of a film for one Letterboxd account are now added one at a time, so the second no longer replaces the first: it goes on another diary entry for that day if there is one, and is otherwise refused with the usual message asking you to edit the review on Letterboxd.",
+        "targetAbi": "10.11.9.0",
+        "sourceUrl": "https://lbsync-telemetry.lachlanbyoung.workers.dev/dl/v2.16.2/jellyfin-plugin-letterboxd-v2.16.2.zip",
+        "checksum": "d9352efef86acec1e0d0d23d89d8366d",
+        "timestamp": "2026-12-17T00:54:30Z"
+      },
+      {
+        "version": "2.16.1.0",
+        "changelog": "A review of a film that is already in your diary goes on that diary entry, and an entry that already has a review is left alone. Letterboxd can take a few seconds to show a new review, and a second review of the same viewing sent in that time was written over the first. Jellyscribe now remembers the entries it has just reviewed, so the second review is refused with the usual message asking you to edit the review on Letterboxd.",
+        "targetAbi": "10.11.9.0",
+        "sourceUrl": "https://lbsync-telemetry.lachlanbyoung.workers.dev/dl/v2.16.1/jellyfin-plugin-letterboxd-v2.16.1.zip",
+        "checksum": "e846f76ba7bdafd06a7cd528d80e0242",
+        "timestamp": "2026-12-16T07:43:43Z"
+      },
+      {
         "version": "2.16.0.0",
-        "changelog": "Merge upstream main (v2.15.2) into fork; fork line bumped to 2.16.0.0",
+        "changelog": "When a login stops working, syncing for that account stops too, and until now the only signs were a line in Jellyfin's activity log and a badge on the dashboard. Admins can now enter an ntfy topic address under Integrations and get a push notification when a Letterboxd login is paused, when Serializd rejects a login, or when Jellyscribe gives up on a film after repeated failures. It is off until you save an address, each problem notifies once rather than on every sync, and a message never contains a password, token or Serializd email address.",
         "targetAbi": "10.11.9.0",
         "sourceUrl": "https://lbsync-telemetry.lachlanbyoung.workers.dev/dl/v2.16.0/jellyfin-plugin-letterboxd-v2.16.0.zip",
-        "checksum": "75ca6e6ef413dc1acf8b4c73b63304ce",
-        "timestamp": "2026-11-21T04:55:37Z"
+        "checksum": "a5ee3c26a7c7b849c6e51482c5e9a94d",
+        "timestamp": "2026-12-07T00:24:10Z"
       },
       {
         "version": "2.15.2.0",
